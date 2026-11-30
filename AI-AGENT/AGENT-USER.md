@@ -11,14 +11,18 @@ Dokumen ini adalah onboarding cepat untuk AI Agent frontend (Angular) agar bisa 
 ## 2) Ringkasan Arsitektur Frontend
 
 - Path project frontend: `user/`
-- Framework: Angular (standalone components)
-- Styling: Tailwind CSS + Material Symbols
-- Routing: lazy `loadComponent` per halaman
+- Framework: Angular 18.2 (standalone components, tanpa NgModule)
+- Port dev: `4311` (`user/angular.json` → `serve.options.port`); jalankan `npm start` (`ng serve`)
+- Styling: Tailwind CSS 3.4 (`tailwind.config.js` + directive `@tailwind` di `src/styles.css`) + Google Fonts (Manrope, Cormorant Garamond) & Material Symbols dari CDN di `src/index.html`
+- Routing: `withHashLocation()` di `app.config.ts`; setiap halaman `loadComponent` (bukan `loadChildren`), 16 route berkomponen + 2 redirect
+- Base URL API: `environment.development.ts` → `http://localhost:3200/api` (dipakai `ng serve`), `environment.ts` → production; seluruh service memakai `${environment.apiBaseUrl}/membership`
 - Auth model:
-	- Login/register ke backend membership
-	- JWT disimpan di localStorage via `AuthSessionService`
-	- Interceptor auto tambah `Authorization: Bearer ...`
-	- `authGuard` proteksi semua route non-login
+	- Login/register ke backend membership (`MembershipAuthService`)
+	- JWT disimpan di localStorage via `AuthSessionService` (key `membership_token` + `membership_member`)
+	- `interceptors/auth-token.interceptor.ts` auto menambah `Authorization: Bearer ...`
+	- `guards/auth.guard.ts` memproteksi semua route non-login
+	- Tipe `MemberProfile.id` = **`string`** (kode member 20 digit `0000`+tahun+12 digit dari backend). Jangan di-`Number()`/`parseInt` — leading zero hilang dan join di backend gagal.
+- Realtime: `socket.io-client` di `services/socket.service.ts`, konek ke `environment.apiBaseUrl` tanpa suffix `/api`, lalu emit `member:join`
 
 ## 3) Sumber Kebenaran (Wajib Dibaca Dulu)
 
@@ -47,24 +51,43 @@ this.http.post<any>(url, body, options)
 
 ## 5) Konvensi Date & Timezone
 
-- Backend simpan timestamp dalam UTC.
-- Frontend menampilkan waktu lokal berdasarkan setting environment.
+- Backend menyimpan datetime apa adanya dari POS (kolom `datetime`/`timestamp` MySQL, tanpa konversi zona) dan mengirimkannya sebagai string `YYYY-MM-DD HH:mm:ss`.
+- Frontend yang menyesuaikan tampilan ke waktu lokal berdasarkan setting environment.
 - Variable timezone ada di:
 	- `src/environments/environment.ts`
 	- `src/environments/environment.development.ts`
-- Nilai saat ini: `+7` (WIB).
+- Nilai saat ini: `+0700` (WIB, UTC+7).
 - Saat implementasi date display, gunakan satu pendekatan yang konsisten agar semua halaman sama timezone.
 
 ## 6) Halaman Utama dan Tanggung Jawab
 
-- `login-welcome`: login/register flow
-- `dashboard-member-detail`: tampilkan point balance member
-- `point-history`: riwayat perolehan/penggunaan point dari API
-- `redemption-history`: histori redeem (masih dominan mock UI)
-- `voucher-wallet`: daftar voucher
-- `redeem-voucher-qr`: flow QR redeem
-- `notification`: tampilkan event realtime dari Socket.IO (`point:in`, `redeem:success`, `redeem:failed`)
-- `profile-user`: profile dan aksi back
+16 route berkomponen di `src/app/app.routes.ts`; semua kecuali `login` memakai `authGuard`.
+
+| Route | Folder | Status & API |
+|---|---|---|
+| `login` | `login-welcome` | Login/register + `ping` via `MembershipAuthService` (`/auth/login`, `/auth/register`, `/ping`) |
+| `dashboard` | `dashboard-member-detail` | Balance point + promo + ringkasan voucher (`/points/balance`, `/promos`, `/members-voucher`) |
+| `loyalty-bonuses` | `loyalty-bonuses` | `GET /tiers/progress`, `GET /tiers`, `POST /tiers/upgrade` |
+| `categories` | `f-b-categories` | Kategori F&B — UI statis, belum ada API |
+| `vouchers` | `vouchers/vouchers.page.ts` | Katalog voucher `GET /vouchers?all=1` |
+| `my-gift` | `my-gift` | Voucher milik member (`/members-voucher`, `/members-voucher/history`) |
+| `my-gift/:id` | `my-gift-detail` | `GET /members-voucher/:id` |
+| `vouchers/:id` | `vouchers/voucher-detail.page.ts` | Detail voucher + cek balance + `POST /voucher-redeem` |
+| `voucher-wallet` | `voucher-wallet` | Daftar voucher wallet — belum memanggil API |
+| `redeem-voucher-qr` | `redeem-voucher-qr` | Flow QR redeem — UI, belum memanggil API |
+| `redemption-history` | `redemption-history` | Histori redeem — masih dominan mock UI |
+| `point-history` | `point-history` | `GET /points/history` via `MembershipPointService` |
+| `promos` | `promos/promo-list.page.ts` | Belum memanggil API (data promo sudah tersedia via `MembershipPointService.getPromos`) |
+| `promos/:id` | `promos/promo-detail.page.ts` | Belum memanggil API (`getPromoDetail` sudah tersedia di service) |
+| `profile` | `profile-user` | Profil dari session + kontrol koneksi socket |
+| `notification` | `notification` | Event realtime Socket.IO (`point:in`, `redeem:success`, `redeem:failed`) |
+
+Catatan:
+
+- Halaman dengan `data: { hideChrome: true }` (tanpa bottom nav): `login`, `my-gift`, `my-gift/:id`, `vouchers/:id`, `redeem-voucher-qr`, `promos`, `promos/:id`, `notification`.
+- `''` dan `**` redirect ke `dashboard`.
+- Urutan route berpengaruh: `vouchers/:id` dideklarasikan sebelum `voucher-wallet`, jangan diacak tanpa cek.
+- `GET /promos`, `GET /promos/:id`, `GET /vouchers`, dan `GET /vouchers/:id` di backend masih `/*auth,*/` (belum terproteksi). Tetap kirim token, jangan menganggap endpoint itu aman.
 
 ## 7) Pembagian Peran (AI vs Developer)
 
@@ -118,14 +141,17 @@ Task frontend dianggap selesai jika:
 
 ## 11) File Penting Cepat
 
-- `src/app/app.config.ts` -> provider global, interceptor
-- `src/app/app.routes.ts` -> peta route seluruh app
-- `src/app/guards/auth.guard.ts` -> proteksi auth
+- `src/app/app.config.ts` -> provider global (`withHashLocation`, interceptor)
+- `src/app/app.routes.ts` -> peta 16 route berkomponen
+- `src/app/guards/auth.guard.ts` -> proteksi auth (`AuthSessionService.isAuthenticated()`)
 - `src/app/interceptors/auth-token.interceptor.ts` -> injeksi bearer token
-- `src/app/services/auth-session.service.ts` -> simpan session login
-- `src/app/services/membership-auth.service.ts` -> API login/register
-- `src/app/services/membership-point.service.ts` -> API points
+- `src/app/services/auth-session.service.ts` -> simpan session login (`membership_token`, `membership_member`)
+- `src/app/services/membership-auth.service.ts` -> `ping`, `login`, `register`
+- `src/app/services/membership-point.service.ts` -> `getBalance`, `getHistory`, `getPromos`, `getPromoDetail`
+- `src/app/services/socket.service.ts` -> koneksi Socket.IO, emit `member:join`, subject `pointIn$` / `redeemSuccess$` / `redeemFailed$`
+- `src/app/services/socket-notification.service.ts` -> buffer notifikasi untuk halaman `notification`
 - `src/app/pages/notification/notification.page.ts` -> format notifikasi socket
+- `src/environments/environment.ts` + `environment.development.ts` -> `apiBaseUrl` + `timezone`
 
 ## 12) Checklist Saat AI Agent Baru Masuk
 
@@ -137,3 +163,11 @@ Gunakan checklist ini sebelum coding:
 - [ ] Sudah pahami halaman target + API yang dipakai
 - [ ] Sudah tahu dampak ke auth/session/routing
 - [ ] Sudah rencanakan update changelog setelah selesai
+
+## 13) Riwayat Perubahan Dokumen
+
+- **2026-11-26** — Diselaraskan dengan kode aktual (`user/src/app`, `user/package.json`, `user/angular.json`, `user/src/environments`):
+  - Menambah port `4311`, `withHashLocation()`, Tailwind 3.4, dan pemuatan font/Material Symbols dari CDN.
+  - Bagian 6 dilengkapi dari 8 poin menjadi tabel 16 route + status API masing-masing (`vouchers`, `vouchers/:id`, `my-gift`, `my-gift/:id`, `promos`, `promos/:id`, `loyalty-bonuses`, `categories`).
+  - Klaim timezone dikoreksi: backend tidak mengonversi ke UTC — datetime dikirim apa adanya dari POS, nilai environment `+0700`.
+  - Bagian 11 menambah `socket.service.ts`, `socket-notification.service.ts`, dan file environment.

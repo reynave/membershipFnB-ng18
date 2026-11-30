@@ -55,6 +55,7 @@ Gunakan daftar ini untuk membagi kerja AI dan Developer agar tidak saling tabrak
 
 | Date | ID Task | Perubahan | Oleh |
 |---|---|---|---|
+| 2026-11-26 | T-013 | `MemberProfile.id` diubah dari `number` ke `string` mengikuti backend (`members.id` kini `VARCHAR(50)` berisi kode 20 digit); `login-welcome.page.ts` memakai tipe `MemberProfile`, bukan inline `{ id: number }`. `tsc --noEmit` + `ng build` sukses. | AI |
 | 2026-05-04 | T-029 | Sticky header dua baris (judul + tab) di My Gift page | AI |
 | 2026-05-04 | T-028 | Redesign Active & History list sebagai tabel row tanpa background image | AI |
 | 2026-05-04 | T-027 | JOIN merchant table di membersVoucher controller untuk tampilkan nama merchant | AI |

@@ -5,7 +5,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { AuthSessionService } from '../../services/auth-session.service';
-import { MembershipAuthService } from '../../services/membership-auth.service';
+import { MembershipAuthService, MemberProfile } from '../../services/membership-auth.service';
 
 @Component({
   selector: 'app-login-welcome-page',
@@ -132,7 +132,7 @@ export class LoginWelcomePage implements OnInit {
     return this.activatedRoute.snapshot.queryParamMap.get('redirectTo') || '/dashboard';
   }
 
-  private persistAuthSession(token: string, member: { id: number; name: string; email: string; createdAt: string }): void {
+  private persistAuthSession(token: string, member: MemberProfile): void {
     this.authSessionService.persistSession(token, member);
   }
 

@@ -5,7 +5,8 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface MemberProfile {
-  id: number;
+  /** Kode member 20 digit (`0000` + tahun + 12 digit) — simpan & bandingkan sebagai string. */
+  id: string;
   name: string;
   email: string;
   createdAt: string;
